@@ -124,8 +124,8 @@ namespace TacoWin2
                         // デバッグ情報の出力
                         if (i == 0) // 最初のループのみ表示
                         {
-                            DebugForm.instance.addMsg(testBan.debugShow());
-                            DebugForm.instance.addMsg(testBan.banShow());
+                            Logger.Debug(testBan.debugShow());
+                            Logger.Debug(testBan.banShow());
                         }
 
                         GC.Collect();

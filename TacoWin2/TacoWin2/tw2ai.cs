@@ -38,7 +38,8 @@ namespace TacoWin2
         // --- ThreadLocalによるロックフリーのメモリプール ---
         private const int MAX_SEARCH_DEPTH = 128;
         private const int MAX_MOVES = 600;
-        private static ThreadLocal<kmove[][]> threadLocalMoveLists = new ThreadLocal<kmove[][]>(() => {
+        private static ThreadLocal<kmove[][]> threadLocalMoveLists = new ThreadLocal<kmove[][]>(() =>
+        {
             var lists = new kmove[MAX_SEARCH_DEPTH][];
             for (int i = 0; i < MAX_SEARCH_DEPTH; i++)
             {
@@ -179,6 +180,7 @@ namespace TacoWin2
             bestVal = 0;
             bestMoveList = null;
 
+            // 現在の局面のハッシュを元に定跡が存在するかチェック
             string strs = sMove.get(currentBan.hash, turn);
             if (strs == null) return false;
 
@@ -202,7 +204,7 @@ namespace TacoWin2
             if (depth < 20)
             {
                 kmove[] retList;
-                bestVal = -think(pturn.aturn(turn), ref tmpBan, out retList, -999999, 999999, val, depth + 1, Math.Max(depth, 1), token);
+                bestVal = -think(pturn.aturn(turn), ref tmpBan, out retList, -999999, 999999, val, depth + 1, depth, token);
                 bestMoveList = retList;
             } else
             {
@@ -358,16 +360,22 @@ namespace TacoWin2
             var sw = new System.Diagnostics.Stopwatch();
             List<diagTbl> retMove = new List<diagTbl>();
 
+            if (token == null) Logger.Error("token == null!!");
+            if (mateToken == null) Logger.Error("mateToken == null!!");
+            if (token.IsCancellationRequested) Logger.Error("token.IsCancellationRequested!!");
+            if (mateToken.IsCancellationRequested) Logger.Error("mateToken.IsCancellationRequested!!");
+
             // 1. 詰み探索
             if (mateDepth > 0)
             {
-                DebugForm.instance.addMsg("thinkMateMove=" + mateDepth);
+                Logger.Debug("thinkMateMove=" + mateDepth);
                 (kmove[] mateBestMove, int mateRet) = thinkMateMove(turn, ban, mateDepth, token, mateToken);
 
                 if (mateRet < 999)
                 {
                     diagTbl retTbl = new diagTbl(mateRet, ban) { kmv = mateBestMove };
                     retMove.Add(retTbl);
+                    Logger.Debug("ENDMATE MV[" + mateRet + "]:" + (mateBestMove[0].op + 0x11).ToString("X2") + "-" + (mateBestMove[0].np + 0x11).ToString("X2"));
                     return (retMove, 99999);
                 }
             }
@@ -385,10 +393,11 @@ namespace TacoWin2
                     {
                         str += ":" + (josekiMoveList[i].op + 0x11).ToString("X2") + "-" + (josekiMoveList[i].np + 0x11).ToString("X2");
                     }
-                    DebugForm.instance.addMsg("JOSEKI MV[" + josekiVal + "]" + str);
+                    Logger.Debug("JOSEKI MV[" + josekiVal + "]" + str);
 
                     diagTbl retTbl = new diagTbl(josekiVal, ban) { kmv = josekiMoveList };
                     retMove.Add(retTbl);
+                    Logger.Debug("ENDJOSEKI MV[" + josekiVal + "]:" + (josekiMoveList[0].op + 0x11).ToString("X2") + "-" + (josekiMoveList[0].np + 0x11).ToString("X2"));
                     return (retMove, josekiVal);
                 }
 
@@ -404,7 +413,7 @@ namespace TacoWin2
                 if (moveCount > 150 && depth > 5) depth = 5;
                 if (moveCount > 100 && depth > 6) depth = 6;
 
-                DebugForm.instance.addMsg($"tenum = {moveCount}/ depMax = {depth}/ workMin = {workMin}/depth = {depth}/deepMax = {deepMax}/deepsWidth = {deepsWidth}/mateDepth = {mateDepth}/retMax = {retMax}");
+                Logger.Debug($"tenum = {moveCount}/ depMax = {depth}/ workMin = {workMin}/depth = {depth}/deepMax = {deepMax}/deepsWidth = {deepsWidth}/mateDepth = {mateDepth}/retMax = {retMax}");
 
                 int teCnt = 0;
                 int alpha = -999999;
@@ -416,7 +425,7 @@ namespace TacoWin2
                 {
                     while (true)
                     {
-                        if (token.IsCancellationRequested) break;
+                        if (token.IsCancellationRequested) { Logger.Error("CANSEL!!INTERRUPT!!"); break; }
 
                         // ロックフリーなインデックス取得
                         int currentTe = Interlocked.Increment(ref teCnt) - 1;
@@ -485,13 +494,21 @@ namespace TacoWin2
                     }
                 });
 
+                if (token.IsCancellationRequested) { Logger.Error("CANSEL!!CANSEL!!"); }
+                if (mateToken.IsCancellationRequested)
+                {
+                    Logger.Error("CANSEL!!MATEINTERRUPT!!");
+                }
+
                 sw.Stop();
-                DebugForm.instance.addMsg($"ROOT: Time = {sw.Elapsed} , TeCount = {tnum}");
+                Logger.Debug($"ROOT: Time = {sw.Elapsed} , TeCount = {tnum}");
 
                 // 中断時や反復深化を行わない場合はここでリターン
+                // ルートノードの手数が少ない場合や評価値が極端に悪い/良い場合も反復深化せずにリターン
                 if (token.IsCancellationRequested || deepMax < 1 || _deepWidth < 1 || deepList[0].Count <= retMax || best < -5000 || best > 5000)
                 {
                     if (deepList[0].Count > retMax) deepList[0].RemoveRange(retMax, deepList[0].Count - retMax);
+                    Logger.Debug("ENDROOT !!");
                     return (deepList[0], best);
                 }
 
@@ -504,9 +521,9 @@ namespace TacoWin2
                 {
                     tmpTurn = pturn.aturn(tmpTurn);
 
+                    Logger.Debug($"DEEPENING {deepCnt + 1} / WIDTH {_deepWidth} / CANDIDATES {deepList[deepCnt].Count} / BEST {best}");
                     for (int WidthCnt = 0; WidthCnt < deepList[deepCnt].Count && (WidthCnt < _deepWidth || (resList.Count > 0 && resList[0].val < -5000)); WidthCnt++)
                     {
-
                         // 1. 同一進行の枝刈り
                         if (IsDuplicateMoveSequence(deepCnt, WidthCnt))
                         {
@@ -532,6 +549,7 @@ namespace TacoWin2
                         if (isStopped)
                         {
                             if (deepList[0].Count > retMax) deepList[0].RemoveRange(retMax, deepList[0].Count - retMax);
+                            Logger.Debug("ENDINTERRUPT MV[" + best + "]:" + (bestmove[0].op + 0x11).ToString("X2") + "-" + (bestmove[0].np + 0x11).ToString("X2"));
                             return (deepList[0], best);
                         }
 
@@ -549,7 +567,7 @@ namespace TacoWin2
                                 {
                                     debugStr += $"{(tmpList[0].kmv[j].op + 0x11):X2}-{(tmpList[0].kmv[j].np + 0x11):X2}:{tmpList[0].kmv[j].val},{tmpList[0].kmv[j].aval}/";
                                 }
-                                DebugForm.instance.addMsg($"think-deep[0][{WidthCnt}]{tmpList[0].tmpVal}/{tmpList[0].val} : {debugStr}");
+                                Logger.Debug($"think-deep[0][{WidthCnt}]{tmpList[0].tmpVal}/{tmpList[0].val} : {debugStr}");
 
                                 addDeepList(resList, tmpList[0], 16);
                             }
@@ -582,6 +600,7 @@ namespace TacoWin2
                             if (isStopped)
                             {
                                 if (deepList[0].Count > retMax) deepList[0].RemoveRange(retMax, deepList[0].Count - retMax);
+                                Logger.Debug("ENDINTERRUPT MV[" + best + "]:" + (bestmove[0].op + 0x11).ToString("X2") + "-" + (bestmove[0].np + 0x11).ToString("X2"));
                                 return (deepList[0], best);
                             }
 
@@ -612,10 +631,12 @@ namespace TacoWin2
                         if ((token.IsCancellationRequested || _deepWidth < 1) && resList.Count < retMax)
                         {
                             if (deepList[0].Count > retMax) deepList[0].RemoveRange(retMax, deepList[0].Count - retMax);
+                            Logger.Debug("ENDINTERRUPT MV[" + best + "]:" + (bestmove[0].op + 0x11).ToString("X2") + "-" + (bestmove[0].np + 0x11).ToString("X2"));
                             return (deepList[0], best);
                         }
 
                         if (resList.Count > retMax) resList.RemoveRange(retMax, resList.Count - retMax);
+                        Logger.Debug("ENDDEEP MV[" + (resList.Count > 0 ? resList[0].val : best) + "]:" + (bestmove[0].op + 0x11).ToString("X2") + "-" + (bestmove[0].np + 0x11).ToString("X2"));
                         return (resList, resList.Count > 0 ? resList[0].val : best);
                     }
 
@@ -627,7 +648,7 @@ namespace TacoWin2
                         {
                             debugStr += $"{(retMove[i].kmv[j].op + 0x11):X2}-{(retMove[i].kmv[j].np + 0x11):X2}:{retMove[i].kmv[j].val},{retMove[i].kmv[j].aval}/";
                         }
-                        DebugForm.instance.addMsg($"DEEP[{deepCnt + 1}][{i}]{retMove[i].val} : {debugStr}");
+                        Logger.Debug($"DEEP[{deepCnt + 1}][{i}]{retMove[i].val} : {debugStr}");
                     }
 
                     if (retMove.Count > 0)
@@ -638,6 +659,7 @@ namespace TacoWin2
                     break; // 最初のループで抜ける構造（元コード準拠）
                 }
             }
+            Logger.Debug("ENDDEEP !!");
             return (retMove, best);
         }
 
@@ -660,11 +682,11 @@ namespace TacoWin2
             unsafe
             {
                 // 相手の王を既に王手している場合は評価値を高くして早く詰みを見つける
-                if (((byte)currentBan.data[((int)turn << 6) + ban.setOu] != 0xFF) &&
-                    ((currentBan.data[currentBan.data[((int)turn << 6) + ban.setOu] & 0xFF] >> (8 + ((int)pturn.aturn(turn) << 2)) & 0x0F) > 0))
-                {
-                    val += 99999;
-                }
+                //if (((byte)currentBan.data[((int)turn << 6) + ban.setOu] != 0xFF) &&
+                //    ((currentBan.data[currentBan.data[((int)turn << 6) + ban.setOu] & 0xFF] >> (8 + ((int)pturn.aturn(turn) << 2)) & 0x0F) > 0))
+                //{
+                //    val += 99999;
+                //}
 
                 // 1. 定跡チェック (共通メソッド利用)
                 if (TryGetJoseki(turn, ref currentBan, depth, val, out int josekiBestVal, out kmove[] josekiMoveList, token))

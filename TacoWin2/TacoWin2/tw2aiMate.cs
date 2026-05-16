@@ -29,14 +29,14 @@ namespace TacoWin2
             {
                 if (moveList[cnt].nari == true)
                 {
-                    DebugForm.instance.addMsg("MV: " + (moveList[cnt].op + 0x11).ToString("X2") + "-" + (moveList[cnt].np + 0x11).ToString("X2") + "*");
+                    Logger.Debug("MV: " + (moveList[cnt].op + 0x11).ToString("X2") + "-" + (moveList[cnt].np + 0x11).ToString("X2") + "*");
                 } else
                 {
-                    DebugForm.instance.addMsg("MV: " + (moveList[cnt].op + 0x11).ToString("X2") + "-" + (moveList[cnt].np + 0x11).ToString("X2"));
+                    Logger.Debug("MV: " + (moveList[cnt].op + 0x11).ToString("X2") + "-" + (moveList[cnt].np + 0x11).ToString("X2"));
                 }
             }
 
-            DebugForm.instance.addMsg("checkmate nomate");
+            Logger.Debug("checkmate nomate");
             return (null, 0);
         }
 
@@ -79,10 +79,10 @@ namespace TacoWin2
                         // debug
                         if (moveList[cnt_local].nari == true)
                         {
-                            DebugForm.instance.addMsg("MVV:" + (moveList[cnt_local].op + 0x11).ToString("X2") + "-" + (moveList[cnt_local].np + 0x11).ToString("X2") + "*," + moveList[cnt_local].val);
+                            Logger.Debug("MVV:" + (moveList[cnt_local].op + 0x11).ToString("X2") + "-" + (moveList[cnt_local].np + 0x11).ToString("X2") + "*," + moveList[cnt_local].val);
                         } else
                         {
-                            DebugForm.instance.addMsg("MVV:" + (moveList[cnt_local].op + 0x11).ToString("X2") + "-" + (moveList[cnt_local].np + 0x11).ToString("X2") + "," + moveList[cnt_local].val);
+                            Logger.Debug("MVV:" + (moveList[cnt_local].op + 0x11).ToString("X2") + "-" + (moveList[cnt_local].np + 0x11).ToString("X2") + "," + moveList[cnt_local].val);
                         }
 
                         // 駒移動
@@ -125,7 +125,7 @@ namespace TacoWin2
                             }
                             if ((retVal < 999) && (i < mateDepMax)) mateDepMax = i;
 
-                            DebugForm.instance.addMsg("TASK[" + Task.CurrentId + ":" + cnt_local + "]MV[" + retVal + "]" + str);
+                            Logger.Debug("TASK[" + Task.CurrentId + ":" + cnt_local + "]MV[" + retVal + "]" + str);
 
                             // ベストスコアの更新のみロックをかける（競合は極小）
                             lock (lockObj)
@@ -141,7 +141,7 @@ namespace TacoWin2
                 });
             }
 
-            DebugForm.instance.addMsg("FIN:" + best);
+            Logger.Debug("FIN:" + best);
 
             return (bestmove, best);
         }

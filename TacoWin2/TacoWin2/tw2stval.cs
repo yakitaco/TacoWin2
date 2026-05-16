@@ -251,7 +251,7 @@ namespace TacoWin2 {
                         }
                     }
 
-                    DebugForm.instance.addMsg("SENKEI[" + senTeNum + ":" + mV[senTeNum].type + "]-[" + goTeNum + ":" + mV[goTeNum].type + "]");
+                    Logger.Debug("SENKEI[" + senTeNum + ":" + mV[senTeNum].type + "]-[" + goTeNum + ":" + mV[goTeNum].type + "]");
                 }
             }
 

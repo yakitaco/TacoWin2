@@ -30,6 +30,8 @@ namespace TacoWin2
         private static int mateMoveNum = 0;
 
         private static Task<(List<diagTbl>, int)> aiTaskMain = null;
+        private static Task ProGTask = null;
+
         private static Stopwatch sw = new Stopwatch();
         private static Process thisProcess = Process.GetCurrentProcess();
         private static Random rnds = new Random();
@@ -51,11 +53,11 @@ namespace TacoWin2
                 string str = Console.ReadLine();
                 if (string.IsNullOrEmpty(str))
                 {
-                    Thread.Sleep(10000);
+                    Thread.Sleep(100);
                     continue;
                 }
 
-                DebugForm.instance.addMsg("[RECV]" + str);
+                Logger.Info("[RECV]" + str);
 
                 string[] tokens = str.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 string command = tokens[0].ToLower();
@@ -99,7 +101,8 @@ namespace TacoWin2
                     }
                 } catch (Exception ex)
                 {
-                    DebugForm.instance.addMsg($"[ERROR] {ex.Message}");
+                    Logger.Error(ex.Message);
+                    Logger.Error(ex.StackTrace);
                 }
             }
         }
@@ -112,6 +115,26 @@ namespace TacoWin2
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            // ログレベルの設定
+            Logger.CurrentLevel = LogLevel.DEBUG; // 必要に応じて INFO 等に変更
+
+            // Loggerの出力先を登録 (DebugFormへ)
+            Logger.OnLogReceived += (entry) =>
+            {
+                // ログレベルごとのプレフィックスを付ける
+                string formattedMsg = $"[{entry.Timestamp:HH:mm:ss.fff}][{entry.Level}] {entry.Message}";
+
+                // DebugFormのインスタンスがあれば出力 (UIスレッドでの実行を考慮)
+                if (DebugForm.instance != null && !DebugForm.instance.IsDisposed)
+                {
+                    // フォームのコントロールにアクセスするため Invoke が必要な場合は適宜追加
+                    DebugForm.instance.Invoke(new Action(() =>
+                    {
+                        DebugForm.instance.addMsg(formattedMsg);
+                    }));
+                }
+            };
+
             Task.Run(() =>
             {
                 Application.Run(new DebugForm()); // デバッグフォーム
@@ -122,7 +145,7 @@ namespace TacoWin2
             Console.SetIn(new StreamReader(Console.OpenStandardInput(8192)));
             if (File.Exists("stdin.txt"))
             {
-                DebugForm.instance.addMsg("[DEBUG]System.IO.StreamReader stdin.txt");
+                Logger.Debug("System.IO.StreamReader stdin.txt");
                 Console.SetIn(new StreamReader("stdin.txt"));
             }
         }
@@ -143,10 +166,10 @@ namespace TacoWin2
             int ret = loadMethod(path);
             if (ret < 0)
             {
-                DebugForm.instance.addMsg($"[NG]Load {path}");
+                Logger.Error($"[NG]Load {path}");
             } else
             {
-                DebugForm.instance.addMsg($"[OK]Load {path}({ret})");
+                Logger.Info($"[OK]Load {path}({ret})");
             }
         }
 
@@ -221,34 +244,37 @@ namespace TacoWin2
             }
             ban.renewMoveable();
 
-            DebugForm.instance.addMsg(ban.debugShow());
-            DebugForm.instance.addMsg(ban.banShow());
+            Logger.Debug(ban.debugShow());
+            Logger.Debug(ban.banShow());
         }
 
         private static void HandleGo(string rawStr, string[] tokens)
         {
             aic.input(rawStr);
 
+            // 通常探索用Ctsをリセット
+            searchCts?.Dispose();
+            searchCts = new CancellationTokenSource();
+
+            // 詰み探索用Ctsをリセット
+            mateCts?.Dispose();
+            mateCts = new CancellationTokenSource();
+
             if (tokens.Length > 1 && tokens[1] == "btime")
             {
                 nokori = Convert.ToInt32(turn == Pturn.Sente ? tokens[2] : tokens[4]);
-                DebugForm.instance.addMsg($"NOKORI = {nokori} / TESUU = {tesuu}");
+                Logger.Debug($"NOKORI = {nokori} / TESUU = {tesuu}");
 
                 thisProcess.PriorityClass = ProcessPriorityClass.RealTime; // 優先度高
                 sw.Restart();
 
-                // 通常探索用Ctsをリセット
-                searchCts?.Dispose();
-                searchCts = new CancellationTokenSource();
-
-                // 詰み探索用Ctsをリセット
-                mateCts?.Dispose();
-                mateCts = new CancellationTokenSource();
-
                 aiTaskMain = Task.Run(() => ThinkTask(nokori, tesuu, searchCts.Token), searchCts.Token);
 
                 // 監視タスク稼働
-                Task.Run(() => MonitorProgress(searchCts.Token));
+                if (ProGTask == null || ProGTask.IsCompleted)
+                {
+                    ProGTask = Task.Run(() => MonitorProgress(searchCts.Token));
+                }
 
                 if (nokori > 3600000)
                 {
@@ -261,18 +287,24 @@ namespace TacoWin2
             } else if (tokens.Length > 1 && tokens[1] == "ponder")
             {
                 nokori = Convert.ToInt32(turn == Pturn.Sente ? tokens[3] : tokens[5]);
-                DebugForm.instance.addMsg($"nokori = {nokori}");
+                Logger.Debug($"nokori = {nokori}");
 
                 if (mateMove != null)
                 {
-                    DebugForm.instance.addMsg($"Think Ponder. <<mate>>{mateMove.Length}");
+                    Logger.Debug($"Think Ponder. <<mate>>{mateMove.Length}");
                 } else
                 {
+
+                    // 監視タスク稼働
+                    if (ProGTask == null || ProGTask.IsCompleted)
+                    {
+                        ProGTask = Task.Run(() => MonitorProgress(searchCts.Token));
+                    }
+
                     // 詰みが見えてない場合のみ先読み実施 (時間は固定の60を使用)
                     aiTaskMain = Task.Run(() => ThinkPonderTask(nokori, tesuu));
 
-                    // 監視タスク稼働
-                    Task.Run(() => MonitorProgress(searchCts.Token));
+
                 }
 
             } else if (tokens.Length > 1 && tokens[1] == "mate")
@@ -289,11 +321,11 @@ namespace TacoWin2
                         pstr += " " + tw2usiIO.pos2usi(km[i].op, km[i].np, km[i].nari);
                     }
                     Console.WriteLine("checkmate" + pstr);
-                    DebugForm.instance.addMsg("checkmate" + pstr);
+                    Logger.Debug("checkmate" + pstr);
                 } else
                 {
                     Console.WriteLine("checkmate nomate");
-                    DebugForm.instance.addMsg("checkmate nomate");
+                    Logger.Debug("checkmate nomate");
                 }
             } else if (tokens.Length > 1 && tokens[1] == "matetest")
             {
@@ -352,7 +384,7 @@ namespace TacoWin2
                     kmove[] km = retMove[0].kmv;
                     string sendStr = BuildBestMoveString(km);
                     Console.WriteLine(sendStr);
-                    DebugForm.instance.addMsg("[SEND]" + sendStr);
+                    Logger.Debug("[SEND(stop)]" + sendStr);
                 } else
                 {
                     Console.WriteLine("bestmove 4a3b");
@@ -407,6 +439,8 @@ namespace TacoWin2
             }
 
             if (inGame == 1) tw2_log.save(DebugForm.instance.getText(), (int)turn);
+
+            Logger.Shutdown();
         }
 
         private static void HandleTestCommands(string[] tokens)
@@ -427,7 +461,7 @@ namespace TacoWin2
                     {
                         if (!int.TryParse(tokens[3], out iterations) || iterations < 1)
                         {
-                            DebugForm.instance.addMsg("[ERROR] Invalid iteration count. Usage: test <csv> avg <count>");
+                            Logger.Error("Invalid iteration count. Usage: test <csv> avg <count>");
                             return;
                         }
                     } else
@@ -438,17 +472,16 @@ namespace TacoWin2
                     }
                 } else if (tokens.Length == 3)
                 {
-                    DebugForm.instance.addMsg("[ERROR] test command is missing arguments. Usage: test <csv> [group|name|avg] <value>");
+                    Logger.Error("test command is missing arguments. Usage: test <csv> [group|name|avg] <value>");
                     return;
                 }
 
-                DebugForm.instance.addMsg($"[INFO] Starting test with CSV: {csvFile}");
-
+                Logger.Info($"Starting test with CSV: {csvFile}");
                 // メインスレッドで同期的に実行
                 AITestRunner.RunTest(csvFile, ai, filterType, filterValue, iterations);
             } else
             {
-                DebugForm.instance.addMsg("[ERROR] test command requires a CSV file name. Usage: test <csv> [group|name|avg] <value>");
+                Logger.Error("test command requires a CSV file name. Usage: test <csv> [group|name|avg] <value>");
             }
         }
 
@@ -549,6 +582,7 @@ namespace TacoWin2
                 searchCts.CancelAfter(((timeRest / 1000) - 2 < 10) ? ((timeRest / 1000) - 2) * 1000 : 10000);
                 mateCts.CancelAfter(5000);
                 ai.UpdateDeepWidth(0);
+                Logger.Debug("1[searchCts.timer=" + ((timeRest / 1000) - 2 < 10 ? ((timeRest / 1000) - 2) * 1000 : 10000) + "][mateCts.timer=5000]");
 
             } else if (currentTurn < 30 || timeRest < 180000)
             {
@@ -556,42 +590,49 @@ namespace TacoWin2
                 searchCts.CancelAfter(15000);
                 mateCts.CancelAfter(10000);
                 ai.UpdateDeepWidth(0);
+                Logger.Debug("2[searchCts.timer=15000][mateCts.timer=10000]");
             } else if (currentTurn < 40 || timeRest < 300000)
             {
                 // 通常探索20秒 : 詰み探索10秒
                 searchCts.CancelAfter(20000);
                 mateCts.CancelAfter(10000);
                 ai.UpdateDeepWidth(10);
+                Logger.Debug("3[searchCts.timer=20000][mateCts.timer=10000]");
             } else if (currentTurn < 50 || timeRest < 450000)
             {
                 // 通常探索20秒 : 詰み探索10秒
                 searchCts.CancelAfter(20000);
                 mateCts.CancelAfter(10000);
                 ai.UpdateDeepWidth(12);
+                Logger.Debug("4[searchCts.timer=20000][mateCts.timer=10000]");
             } else if (currentTurn < 50 || timeRest < 900000)
             {
                 // 通常探索180秒 : 詰み探索50秒
                 searchCts.CancelAfter(180000);
                 mateCts.CancelAfter(50000);
                 ai.UpdateDeepWidth(14);
+                Logger.Debug("5[searchCts.timer=180000][mateCts.timer=50000]");
             } else if (currentTurn < 50 || timeRest < 1800000)
             {
                 // 通常探索600秒 : 詰み探索120秒
                 searchCts.CancelAfter(600000);
                 mateCts.CancelAfter(120000);
                 ai.UpdateDeepWidth(16);
+                Logger.Debug("6[searchCts.timer=600000][mateCts.timer=120000]");
             } else if (currentTurn < 50 || timeRest < 3600000)
             {
                 // 通常探索1200秒 : 詰み探索120秒
                 searchCts.CancelAfter(1200000);
                 mateCts.CancelAfter(120000);
                 ai.UpdateDeepWidth(0);
+                Logger.Debug("7[searchCts.timer=1200000][mateCts.timer=120000]");
             } else if (currentTurn < 50 || timeRest < 7200000)
             {
                 // 通常探索1800秒 : 詰み探索120秒
                 searchCts.CancelAfter(1800000);
                 mateCts.CancelAfter(120000);
                 ai.UpdateDeepWidth(8);
+                Logger.Debug("8[searchCts.timer=1800000][mateCts.timer=120000]");
             } else
             {
                 // 通常探索7200秒 : 詰み探索120秒
@@ -599,32 +640,34 @@ namespace TacoWin2
                 mateCts.CancelAfter(120000);
                 tw2stval.setStage(1);
                 ai.UpdateDeepWidth(10);
+                Logger.Debug("9[searchCts.timer=7200000][mateCts.timer=120000]");
             }
         }
 
         // タスクの結果を受け取り、コンソールに出力する共通ロジック
         private static void ProcessAndSendBestMove()
         {
-            if (aiTaskMain == null) return;
-
-            (List<diagTbl> retMove, int best) = aiTaskMain.Result;
-            sw.Stop();
-            thisProcess.PriorityClass = ProcessPriorityClass.AboveNormal; // 優先度戻す
-
-            // タイムアウトやキャンセルが発生していない場合のみ、結果を送信
-            if (!searchCts.Token.IsCancellationRequested)
+            //if (aiTaskMain == null) return;
+            Task.Run(() =>
             {
+                (List<diagTbl> retMove, int best) = aiTaskMain.Result;
+                sw.Stop();
+                thisProcess.PriorityClass = ProcessPriorityClass.AboveNormal; // 優先度戻す
+
+                // タイムアウトやキャンセルが発生していない場合のみ、結果を送信
+                //if (!searchCts.Token.IsCancellationRequested)
+                //{
                 if (best < -10000)
                 {
                     Console.WriteLine("bestmove resign");
-                    DebugForm.instance.addMsg("[SEND]bestmove resign");
+                    Logger.Info("[SEND]bestmove resign (best=" + best + ")");
                 } else
                 {
                     kmove[] km = GenerateInfoScore(retMove, best);
                     string sendStr = BuildBestMoveString(km);
 
                     Console.WriteLine(sendStr);
-                    DebugForm.instance.addMsg("[SEND]" + sendStr);
+                    Logger.Info("[SEND]" + sendStr);
 
                     if (best > 5000)
                     {
@@ -634,10 +677,11 @@ namespace TacoWin2
                 }
 
                 TimeSpan ts = sw.Elapsed;
-                DebugForm.instance.addMsg($"　{ts}");
-            }
+                Logger.Info($"　{ts}");
+                //}
 
-            ResetEngineState();
+                ResetEngineState();
+            });
         }
 
         /// <summary>
@@ -651,8 +695,8 @@ namespace TacoWin2
             {
                 while (!token.IsCancellationRequested)
                 {
-                    // 1秒(1000ミリ秒)ごとに状況を報告
-                    await Task.Delay(1000, token);
+                    // 5秒(5000ミリ秒)ごとに状況を報告
+                    await Task.Delay(5000, token);
 
                     long elapsed = sw.ElapsedMilliseconds;
                     if (elapsed > 0)
@@ -664,7 +708,7 @@ namespace TacoWin2
                         Console.WriteLine($"info nodes {ai.tnum} nps {nps} time {elapsed}");
 
                         // デバッグ画面にも出力 (コンソール等で直接確認用)
-                        DebugForm.instance.addMsg($"[THINKING] time: {elapsed / 1000}s, nodes: {ai.tnum}, nps: {nps}");
+                        //DebugForm.instance.addMsg($"[THINKING] time: {elapsed / 1000}s, nodes: {ai.tnum}, nps: {nps}");
                     }
                 }
             } catch (TaskCanceledException)
@@ -735,7 +779,7 @@ namespace TacoWin2
                         dCnt.kmv[0].np == aic.mList[i].np &&
                         dCnt.kmv[0].nari == aic.mList[i].nari)
                     {
-                        DebugForm.instance.addMsg($"[cval]{(aic.mList[i].op + 0x11):X2}-{(aic.mList[i].np + 0x11):X2}:{aic.mList[i].val}");
+                        Logger.Debug($"[cval]{(aic.mList[i].op + 0x11):X2}-{(aic.mList[i].np + 0x11):X2}:{aic.mList[i].val}");
                         break;
                     }
                 }
