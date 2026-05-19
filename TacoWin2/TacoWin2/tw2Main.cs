@@ -180,7 +180,7 @@ namespace TacoWin2
         private static void HandleUsi(string rawStr)
         {
             aic.input(rawStr);
-            Console.WriteLine("id name たこウインナー 2.4.6");
+            Console.WriteLine("id name たこウインナー 2.3.7");
             Console.WriteLine("id author YAKITACO");
             Console.WriteLine("option name BookFile type string default default.ytj");
             Console.WriteLine("option name UseBook type check default true");
@@ -208,6 +208,17 @@ namespace TacoWin2
             mateMove = null;
         }
 
+        /// <summary>
+        /// Parses and applies a position command to update the game state based on the specified input string and
+        /// tokenized command parameters.
+        /// </summary>
+        /// <remarks>This method supports both 'startpos' and 'sfen' formats for initializing the board
+        /// state. It updates the move list and board position according to the moves specified in the command. The
+        /// method is intended for internal use in processing position commands within the engine.</remarks>
+        /// <param name="rawStr">The raw position command string received from the input source. This string typically contains the full
+        /// command as provided by the user or engine.</param>
+        /// <param name="tokens">An array of tokens parsed from the position command string. The tokens determine the board setup method and
+        /// the sequence of moves to apply.</param>
         private static void HandlePosition(string rawStr, string[] tokens)
         {
             aic.input(rawStr);
@@ -248,6 +259,16 @@ namespace TacoWin2
             Logger.Debug(ban.banShow());
         }
 
+        /// <summary>
+        /// Handles the 'go' command by initiating the appropriate search or analysis task based on the provided command
+        /// tokens.
+        /// </summary>
+        /// <remarks>This method interprets various subcommands such as 'btime', 'ponder', 'mate', and
+        /// 'matetest' to control search behavior. It manages cancellation tokens and task priorities as needed for each
+        /// operation.</remarks>
+        /// <param name="rawStr">The raw command string received, representing the full input to be processed.</param>
+        /// <param name="tokens">An array of command tokens parsed from the input string. The contents determine the type of search or
+        /// analysis to perform.</param>
         private static void HandleGo(string rawStr, string[] tokens)
         {
             aic.input(rawStr);
@@ -333,6 +354,14 @@ namespace TacoWin2
             }
         }
 
+        /// <summary>
+        /// Handles the logic to process a ponder hit event, updating the game state and outputting the best move when a
+        /// pondered move is played by the opponent.
+        /// </summary>
+        /// <remarks>This method is typically called when the engine detects that the opponent has played
+        /// the move it was pondering. It outputs mate information if a forced mate sequence is available, or adjusts
+        /// the timer and continues calculation otherwise. This method is intended for internal use within the engine's
+        /// move processing workflow.</remarks>
         private static void HandlePonderHit()
         {
             if (mateMove != null)
@@ -359,6 +388,12 @@ namespace TacoWin2
             }
         }
 
+        /// <summary>
+        /// Handles the stop command by cancelling ongoing AI search operations and finalizing the engine state.
+        /// </summary>
+        /// <remarks>This method cancels both normal and mate AI search tasks if they are running, outputs
+        /// the best move found if available, and resets the engine state. It should be called when the engine needs to
+        /// halt its current computation and report the result.</remarks>
         private static void HandleStop()
         {
             mateMove = null;
@@ -387,6 +422,7 @@ namespace TacoWin2
                     Logger.Debug("[SEND(stop)]" + sendStr);
                 } else
                 {
+                    // 思考結果がない場合はダミー送信
                     Console.WriteLine("bestmove 4a3b");
                 }
             }
@@ -394,6 +430,11 @@ namespace TacoWin2
             ResetEngineState();
         }
 
+        /// <summary>
+        /// Handles cleanup and state transitions when the game is over.
+        /// </summary>
+        /// <remarks>Cancels any ongoing AI search tasks and updates the game state to reflect that the
+        /// game has ended. If a game is in progress, saves the current log before finalizing the state.</remarks>
         private static void HandleGameOver()
         {
             if (aiTaskMain != null)
@@ -418,6 +459,13 @@ namespace TacoWin2
             inGame = 2;
         }
 
+        /// <summary>
+        /// Performs cleanup operations and gracefully shuts down AI tasks and logging when quitting the application.
+        /// </summary>
+        /// <remarks>Cancels any ongoing AI search and mate search tasks if they are running, waits for
+        /// the main AI task to complete, saves the current game log if a game is in progress, and shuts down the
+        /// logger. This method should be called during application termination to ensure resources are released
+        /// properly.</remarks>
         private static void HandleQuit()
         {
             if (aiTaskMain != null)
@@ -443,6 +491,15 @@ namespace TacoWin2
             Logger.Shutdown();
         }
 
+        /// <summary>
+        /// Parses and executes test commands based on the specified command-line tokens.
+        /// </summary>
+        /// <remarks>Supported command formats include specifying a CSV file, optionally followed by a
+        /// filter type ('group' or 'name') and value, or an average iteration count ('avg'). Logs errors if required
+        /// arguments are missing or invalid. This method is intended for internal use in handling test-related
+        /// commands.</remarks>
+        /// <param name="tokens">An array of command-line tokens representing the test command and its arguments. The first element should be
+        /// the command name, followed by the CSV file name and optional arguments for filtering or iteration.</param>
         private static void HandleTestCommands(string[] tokens)
         {
             if (tokens.Length > 1)
