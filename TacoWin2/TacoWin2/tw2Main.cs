@@ -180,7 +180,7 @@ namespace TacoWin2
         private static void HandleUsi(string rawStr)
         {
             aic.input(rawStr);
-            Console.WriteLine("id name たこウインナー 2.3.7");
+            Console.WriteLine("id name たこウインナー 2.3.8");
             Console.WriteLine("id author YAKITACO");
             Console.WriteLine("option name BookFile type string default default.ytj");
             Console.WriteLine("option name UseBook type check default true");
@@ -752,26 +752,31 @@ namespace TacoWin2
             {
                 while (!token.IsCancellationRequested)
                 {
-                    // 5秒(5000ミリ秒)ごとに状況を報告
-                    await Task.Delay(5000, token);
+                    await Task.Delay(1000, token);
 
                     long elapsed = sw.ElapsedMilliseconds;
                     if (elapsed > 0)
                     {
-                        // NPS (Nodes Per Second: 1秒あたりの探索局面数) を計算
                         long nps = (ai.tnum * 1000L) / elapsed;
 
-                        // USIプロトコルに準拠して進捗を出力 (将棋GUIの画面に反映されます)
-                        Console.WriteLine($"info nodes {ai.tnum} nps {nps} time {elapsed}");
+                        // USIプロトコル形式で詳細情報を出力
+                        // depth: 深さ, score cp: 評価値(歩の数×100), nodes: 局面数, nps: 速度, pv: 読み筋
+                        string infoLine = $"info depth {ai.curDepth} score cp {ai.curScore} nodes {ai.tnum} nps {nps} time {elapsed}";
 
-                        // デバッグ画面にも出力 (コンソール等で直接確認用)
-                        //DebugForm.instance.addMsg($"[THINKING] time: {elapsed / 1000}s, nodes: {ai.tnum}, nps: {nps}");
+                        // 読み筋があれば追加
+                        if (!string.IsNullOrEmpty(ai.curPV))
+                        {
+                            infoLine += $" pv {ai.curPV}";
+                        }
+
+                        // GUI（ShogiGUIなど）に送信
+                        Console.WriteLine(infoLine);
+
+                        // デバッグ用
+                        DebugForm.instance.addMsg($"[DEBUG] D:{ai.curDepth} V:{ai.curScore} NPS:{nps} PV:{ai.curPV}");
                     }
                 }
-            } catch (TaskCanceledException)
-            {
-                // 探索終了や中断コマンドが来てキャンセルされた場合は静かに終了
-            }
+            } catch (TaskCanceledException) { }
         }
 
         private static kmove[] GenerateInfoScore(List<diagTbl> retMove, int best)
